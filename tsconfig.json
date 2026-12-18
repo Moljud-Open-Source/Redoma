@@ -1,15 +1,4 @@
 {
-  "compilerOptions": {
-    "target": "esnext",
-    "module": "nodenext",
-    "lib": ["esnext"],
-    "types": ["@cloudflare/workers-types"],
-    "strict": true,
-    "noEmit": true,
-    "skipLibCheck": true,
-    "erasableSyntaxOnly": true,
-    "verbatimModuleSyntax": true,
-    "allowImportingTsExtensions": true
-  },
-  "include": ["sandbox", "deps", "engine/worker"]
+  "extends": "./tsconfig.app.json",
+  "include": ["worker", "deps"]
 }
