@@ -240,6 +240,20 @@ Every command prints one line when it succeeds. When it fails it says what went 
 
 Every command is also `npx redoma <command>`: the `npm run` scripts are shortcuts to it.
 
+## How projects get the engine
+
+The engine is not on the npm registry yet. Projects install it with npm straight from this branch, as a git dependency:
+
+```json
+"devDependencies": { "redoma-engine": "github:Moljud-Open-Source/Redoma#engine" }
+```
+
+- `npm install` resolves `#engine` to the branch's newest commit and writes that commit into `package-lock.json`. From then on `npm ci`, other machines and Cloudflare's builders install exactly that commit, until `npm run update` moves it.
+- npm downloads GitHub dependencies as a tarball over HTTPS; no SSH key and no GitHub login are needed, as long as this repository stays public. A private fork needs its builders to have access to it.
+- The package carries no install scripts. The project's own `postinstall` (`redoma build install`) runs the deploy checks on Cloudflare's builders and does nothing elsewhere.
+- `#engine` can be any commit id or tag of this repository, to pin a project to it. A fork points the same line at its own repository.
+- npm installs the files listed in `package.json` → `files`: `dist/`, `worker/`, `deps/`, `template/`, `tsconfig.app.json`, this README and the license. `npm pack --dry-run` shows the list.
+
 ## Changing the engine
 
 This branch is the package. To work on it:
