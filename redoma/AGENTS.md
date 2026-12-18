@@ -1,6 +1,6 @@
 # Redoma: rules for agents
 
-This project is built with Redoma. This file belongs to the engine: `npm run update` replaces it, so project-specific instructions go in the root `AGENTS.md`, which is the project's.
+This project is built with Redoma. This file belongs to the engine: `npm run update` replaces the whole `redoma/` folder, so project-specific instructions go in the root `AGENTS.md`, which is the project's.
 
 A TypeScript web server for Cloudflare Workers and Linux. The app lives in a sandbox and reaches the outside world only through `deps`. The user may not be a programmer: keep changes small and explain them plainly.
 
@@ -8,19 +8,19 @@ A TypeScript web server for Cloudflare Workers and Linux. The app lives in a san
 
 - `sandbox/` is the app: `main.ts` (entry point), any modules you add, `public/` (static frontend), `*.test.ts` (tests).
 - `deps/` is the contract: types and documentation for everything the app can use. No logic.
-- The engine implements `deps/`, runs the app and provides every `npm run` command. It is the npm package `redoma-engine` in `node_modules/redoma-engine`, installed from the `engine` branch of the template's repository.
+- `redoma/` is the engine: it implements `deps/`, runs the app and provides every `npm run` command (each one runs `node redoma/cli.js <command>`). `npm run update` replaces `redoma/` and `deps/` whole with the newest version from the template's repository.
 
 ## Reading order
 
 1. `deps/index.ts`, then the `deps/` file for the capability you need. Its comments are the API documentation.
 2. `sandbox/`, to see what the app already does.
-3. `node_modules/redoma-engine/README.md` (the manual), only for questions about commands.
+3. `redoma/README.md` (the manual), only for questions about commands.
 
-Open a file in `node_modules/redoma-engine/` only when those did not answer the question, and then only the one file you need. The engine is implementation detail: reading it spends tokens and changes nothing about what the sandbox can do.
+Open other files in `redoma/` only when those did not answer the question, and then only the one file you need. The engine is implementation detail: reading it spends tokens and changes nothing about what the sandbox can do.
 
 ## Where to write
 
-Only in `sandbox/`. Never edit `node_modules/redoma-engine/` or `deps/`: they belong to the engine, and `npm run update` replaces them. Changes to the engine are made on the template's `engine` branch, only when the user explicitly asks. The root `README.md`, `AGENTS.md` and `CLAUDE.md` are the project's own: edit them when the user asks. `.agents/redoma.md` and `tsconfig.json` belong to the engine, and an update replaces them. `wrangler.jsonc` is generated: when `npm run test` updates it, commit it too.
+Only in `sandbox/`. Never edit `redoma/` or `deps/`: they belong to the engine, and `npm run update` overwrites them, so any edit there is lost. Changes to the engine are made in the template's repository, only when the user explicitly asks. The root `README.md`, `AGENTS.md` and `CLAUDE.md` are the project's own: edit them when the user asks. `tsconfig.json` and the `scripts` and `workspaces` of `package.json` belong to the engine, and an update rewrites them. `wrangler.jsonc` is generated: when `npm run test` updates it, commit it too.
 
 ## Secrets: always ask, never assume
 
@@ -41,3 +41,7 @@ Do not run or suggest a CLI login on your own. Why: beginners get lost when keys
 ## Restrict mode
 
 If a gate blocks something (an import, a global, an edit outside `sandbox/`), tell the user what was blocked and why. Do not work around it.
+
+## Working on the engine itself
+
+Only when the user explicitly asks, and only in the template's repository. `deps/` is the contract: keep it backwards compatible unless the user asks otherwise. Before reporting engine work as done, run `npm run check -w redoma` and `npm run selftest -w redoma`. Every push to the template's main branch reaches every project on its next `npm run update`.

@@ -1,2 +1,2 @@
 @AGENTS.md
-@.agents/redoma.md
+@redoma/AGENTS.md

@@ -2,17 +2,17 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/engine/assets/logo-dark.svg">
-  <img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/engine/assets/logo-light.svg" alt="Redoma" width="300">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/main/redoma/assets/logo-dark.svg">
+  <img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/main/redoma/assets/logo-light.svg" alt="Redoma" width="300">
 </picture>
 
 **A bell jar for your web server.**<br>
 A TypeScript template for Cloudflare Workers and Linux, built to be driven by AI coding agents.
 
-<a href="LICENSE"><img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/engine/assets/badge-license.svg" alt="license: MIT" height="24"></a>
-<a href="package.json"><img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/engine/assets/badge-node.svg" alt="node: 22.18 or newer" height="24"></a>
-<a href="wrangler.jsonc"><img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/engine/assets/badge-runtime.svg" alt="runtime: Cloudflare Workers" height="24"></a>
-<a href="package.json"><img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/engine/assets/badge-dependencies.svg" alt="runtime dependencies: 0" height="24"></a>
+<a href="LICENSE"><img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/main/redoma/assets/badge-license.svg" alt="license: MIT" height="24"></a>
+<a href="package.json"><img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/main/redoma/assets/badge-node.svg" alt="node: 22.18 or newer" height="24"></a>
+<a href="wrangler.jsonc"><img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/main/redoma/assets/badge-runtime.svg" alt="runtime: Cloudflare Workers" height="24"></a>
+<a href="package.json"><img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/main/redoma/assets/badge-dependencies.svg" alt="runtime dependencies: 0" height="24"></a>
 
 </div>
 
@@ -22,6 +22,14 @@ A TypeScript template for Cloudflare Workers and Linux, built to be driven by AI
 
 *Redoma* is Portuguese for a glass bell jar. Your app lives inside it, in the `sandbox/` folder, and you (or your AI agent) write only there. Everything else, from the local server to publishing on Cloudflare, is handled for you.
 
+A project has three folders:
+
+| Folder | What it is | Whose |
+|---|---|---|
+| `sandbox/` | Your app. | Yours. Nothing ever overwrites it. |
+| `deps/` | The contract: everything your app can use, documented. | Redoma's. Updates replace it. |
+| `redoma/` | The engine: every command, the local server, publishing. | Redoma's. Updates replace it. |
+
 - **Ready in minutes.** Install, name it, run it. No accounts or dashboards needed to start.
 - **Databases, files, scheduled jobs and secrets built in.** Nothing to configure.
 - **Publish your way.** Connect the repository to Cloudflare and push, or run one command.
@@ -30,8 +38,8 @@ A TypeScript template for Cloudflare Workers and Linux, built to be driven by AI
 
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/engine/assets/diagram-dark.svg">
-  <img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/engine/assets/diagram-light.svg" alt="Your app in sandbox/ sits under a bell jar and reaches the outside world only through deps/." width="760">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/main/redoma/assets/diagram-dark.svg">
+  <img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/main/redoma/assets/diagram-light.svg" alt="Your app in sandbox/ sits under a bell jar and reaches the outside world only through deps/." width="760">
 </picture>
 </p>
 
@@ -72,7 +80,7 @@ cd my-app && rm -rf .git && git init
 npm install
 ```
 
-Redoma is not on the npm registry yet, so this downloads it straight from GitHub, from this repository. It takes a few seconds; there is nothing to configure.
+Redoma itself is already in your project, in the `redoma/` folder. This downloads the tools it uses (Wrangler, TypeScript) from npm. It takes a few seconds; there is nothing to configure.
 
 ## 3. Give it a name
 
@@ -142,7 +150,7 @@ New versions of Redoma come from this repository too. To get the newest:
 npm run update
 ```
 
-It shows what will change, asks you to confirm, and checks that your app still works afterwards. Your app in `sandbox/` and your own `README.md`, `AGENTS.md` and `CLAUDE.md` are never touched. When it finishes, commit the changes:
+It downloads the newest Redoma from this repository, shows what will change, asks you to confirm, replaces the `redoma/` and `deps/` folders with the new ones, and checks that your app still works afterwards. Anything you changed inside `redoma/` or `deps/` is overwritten. Your app in `sandbox/` and your own `README.md`, `AGENTS.md` and `CLAUDE.md` are never touched. When it finishes, commit the changes:
 
 ```bash
 git add -A && git commit -m "Update Redoma"
@@ -151,22 +159,15 @@ git add -A && git commit -m "Update Redoma"
 If you publish from GitHub, push and Cloudflare uses the new version from then on.
 
 <details>
-<summary>Update by hand with npm</summary>
-
-This is the same download `npm run update` does:
-
-```bash
-npm install --save-dev "redoma-engine@github:Moljud-Open-Source/Redoma#engine"
-```
-
-Then run `npm run update` once, to bring the files that come with Redoma (`deps/` and a few settings) in line with the new version.
-
-</details>
-
-<details>
 <summary>Stay on a specific version</summary>
 
-In `package.json`, the line `"redoma-engine": "github:Moljud-Open-Source/Redoma#engine"` decides where updates come from. Replace `engine` with a commit id from the [engine branch history](https://github.com/Moljud-Open-Source/Redoma/commits/engine) to stay on that version, then run `npm install`. Put `engine` back to follow new versions again.
+Simply do not run `npm run update`: the engine your project uses is the one committed in `redoma/`. To update to a specific version instead of the newest, add the address and a commit id or tag from [this repository's history](https://github.com/Moljud-Open-Source/Redoma/commits/main) to `package.json`:
+
+```json
+"redoma": { "restrict": false, "updateFrom": "https://github.com/Moljud-Open-Source/Redoma.git#COMMIT" }
+```
+
+Then run `npm run update`. Remove `updateFrom` to follow the newest version again. A fork points it at its own repository.
 
 </details>
 
@@ -176,7 +177,7 @@ In `package.json`, the line `"redoma-engine": "github:Moljud-Open-Source/Redoma#
 Before you commit it:
 
 ```bash
-git checkout -- package.json package-lock.json deps .agents tsconfig.json wrangler.jsonc && npm install
+git checkout HEAD -- redoma deps package.json package-lock.json tsconfig.json wrangler.jsonc && git clean -fdq -- redoma deps && npm install
 ```
 
 </details>
@@ -190,16 +191,16 @@ git checkout -- package.json package-lock.json deps .agents tsconfig.json wrangl
 | `npm run deploy` | Publish to Cloudflare from the terminal. |
 | `npm run rename NAME` | Rename the project. |
 | `npm run secret set NAME` | Save an API key (also `secret list` and `secret remove NAME`). |
-| `npm run update` | Get the newest version of Redoma. |
+| `npm run update` | Get the newest version of Redoma (replaces `redoma/` and `deps/`). |
 | `npm run service:install` | Run the app as a service on your own Linux server. |
 | `npm run restrict on` | Lock the app and your AI agent inside `sandbox/`. |
 
-The [manual](https://github.com/Moljud-Open-Source/Redoma/blob/engine/README.md) has every command and option, the Linux server setup, restrict mode and the known limits.
+The [manual](redoma/README.md) has every command and option, the Linux server setup, restrict mode and the known limits.
 
 ## Something went wrong?
 
 - **"This project needs Node.js 22.18 or newer"**: install the current LTS from [nodejs.org](https://nodejs.org) and run the command again.
-- **`npm install` cannot download `redoma-engine`**: your computer (or server) must be able to reach github.com. Check your connection, proxy or firewall, then try again.
+- **`npm run update` cannot download Redoma**: your computer must be able to reach github.com. Check your connection, proxy or firewall, then try again.
 - **"The project's tools are not installed yet"**: run `npm install` first.
 - **A Cloudflare build fails on `npm ci` with "out of sync"**: your npm is newer than Cloudflare's. Add your npm version to `package.json` as `"packageManager": "npm@<version>"` (see `npm --version`).
 - **Anything else**: every command says what went wrong and what to do next. Read the last lines it prints, or ask your AI agent to.
