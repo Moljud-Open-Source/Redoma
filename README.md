@@ -18,67 +18,192 @@ A TypeScript template for Cloudflare Workers and Linux, built to be driven by AI
 
 <br>
 
-*Redoma* is Portuguese for a glass bell jar: everything inside is visible, and nothing gets in or out except through it. Your app lives under the jar, in `sandbox/`. It reaches the outside world only through six capabilities declared in `deps/`. An engine you never have to read implements them, on Cloudflare and on your own Linux machine alike, and it is not even in your repository: `npm install` fetches it as the `redoma-engine` package, from this repository's [`engine` branch](https://github.com/Moljud-Open-Source/Redoma/tree/engine).
-
-### What you get
-
-- **A contract an agent reads in a minute.** `deps/` is nine short files of types and examples. That is the whole API.
-- **No setup, anywhere.** Databases appear on first use, cron needs no config, files and secrets are one call. Nothing to create in a dashboard, no identifiers to paste.
-- **Two ways to publish.** Connect the repository in the Cloudflare dashboard and push, or run one command. Both are first-class.
-- **The same app on your own server.** One command installs it as a Linux service with its data on local disk.
-- **A lock you control.** `npm run restrict on` confines the app, and the agent, to `sandbox/`. Only a person at a terminal can turn it off.
-- **A repository with only your app in it.** `sandbox/`, `deps/` and a few config files. The engine is one npm package, pinned in `package-lock.json`, updated with `npm run update`.
-- **Plain tools.** TypeScript end to end, no build step, no framework, no runtime dependencies. Node is the only prerequisite.
-
 <br>
+
+*Redoma* is Portuguese for a glass bell jar. Your app lives inside it, in the `sandbox/` folder, and you (or your AI agent) write only there. Everything else, from the local server to publishing on Cloudflare, is handled for you.
+
+- **Ready in minutes.** Install, name it, run it. No accounts or dashboards needed to start.
+- **Databases, files, scheduled jobs and secrets built in.** Nothing to configure.
+- **Publish your way.** Connect the repository to Cloudflare and push, or run one command.
+- **Or run it on your own Linux server**, with one command.
+- **Made for AI agents.** They get clear rules, and you can lock them inside `sandbox/`.
 
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/engine/assets/diagram-dark.svg">
-  <img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/engine/assets/diagram-light.svg" alt="The app in sandbox/ sits under a bell jar. The six capabilities declared in deps/ are the only way through the glass. The engine implements them on Cloudflare Workers and on Linux." width="760">
+  <img src="https://raw.githubusercontent.com/Moljud-Open-Source/Redoma/engine/assets/diagram-light.svg" alt="Your app in sandbox/ sits under a bell jar and reaches the outside world only through deps/." width="760">
 </picture>
 </p>
 
-## Quickstart
+## Before you start
 
-Press **Use this template** → **Create a new repository** on GitHub, clone your new repository and open a terminal in it. You need [Node.js](https://nodejs.org) 22.18 or newer. Nothing else.
+- [Node.js](https://nodejs.org) 22.18 or newer (the LTS version is fine).
+- [Git](https://git-scm.com) and a GitHub account.
+- A free [Cloudflare](https://dash.cloudflare.com/sign-up) account, only when you want to publish.
+
+## 1. Create your project
+
+On this page, press **Use this template** → **Create a new repository**. Give it a name; it can be private. Then copy it to your computer and open a terminal in its folder:
+
+```bash
+git clone https://github.com/YOUR-USER/YOUR-REPOSITORY.git
+```
+
+```bash
+cd YOUR-REPOSITORY
+```
+
+<details>
+<summary>Without the GitHub button</summary>
+
+```bash
+git clone --depth 1 https://github.com/Moljud-Open-Source/Redoma.git my-app
+```
+
+```bash
+cd my-app && rm -rf .git && git init
+```
+
+</details>
+
+## 2. Install
 
 ```bash
 npm install
 ```
 
+Redoma is not on the npm registry yet, so this downloads it straight from GitHub, from this repository. It takes a few seconds; there is nothing to configure.
+
+## 3. Give it a name
+
 ```bash
 npm run rename my-app
 ```
+
+Use lowercase letters, digits and dashes. Do it now: it is also the name of your app on Cloudflare, and renaming later creates a new, empty app.
+
+## 4. Run it
 
 ```bash
 npm run dev
 ```
 
-Open the address it prints. You should see a small link shortener that saves to databases. That is the example app, in `sandbox/`.
+Open the address it prints (usually http://localhost:3000). You will see the example app, a small link shortener. Leave it running: the page reloads every time you save a file.
 
-To publish, connect the repository in the Cloudflare dashboard (**Workers & Pages** → **Create application** → **GitHub**, same project name as `npm run rename`) and push; or run `npm run deploy`. The manual has the details.
+Now make it yours: change the files in `sandbox/`, or ask your AI agent to. The folder `deps/` describes everything the app can use; your agent knows to read it.
+
+Before you call a change done, check it:
+
+```bash
+npm run test
+```
+
+`✓ All good` means it is ready.
 
 > [!WARNING]
-> The example has no login. Anyone who can reach a published copy can read and add notes. Add your own access control before you put anything private in it.
+> The example app has no login: anyone who can open a published copy can use it. Add your own access control before you put anything private in it.
 
-## What is in this repository
+## 5. Publish to Cloudflare
 
-| Path | What it is |
+Pick one way. You can switch later.
+
+**A. From GitHub (recommended, no terminal login)**
+
+1. Commit and push your project to GitHub.
+2. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Workers & Pages** → **Create application** → **GitHub**, and pick your repository.
+3. Use the same project name you gave `npm run rename`. Leave the build command empty and keep the suggested deploy command.
+4. Press **Save and Deploy**. The page shows your app's address when it is done.
+
+From then on, every push to your main branch publishes the app.
+
+**B. From your terminal**
+
+```bash
+npm run deploy
+```
+
+The first time, it opens the browser so you can log in to Cloudflare.
+
+## 6. Secrets (API keys)
+
+When your app needs an API key, store it with:
+
+```bash
+npm run secret set NAME
+```
+
+You type the value at a hidden prompt. If you publish from GitHub (way A), also add it in the dashboard: **Workers & Pages** → your app → **Settings** → **Variables and Secrets** → **Add** → type **Secret**. Never paste a key into a chat with an AI agent.
+
+## 7. Update Redoma
+
+New versions of Redoma come from this repository too. To get the newest:
+
+```bash
+npm run update
+```
+
+It shows what will change, asks you to confirm, and checks that your app still works afterwards. Your app in `sandbox/` and your own `README.md`, `AGENTS.md` and `CLAUDE.md` are never touched. When it finishes, commit the changes:
+
+```bash
+git add -A && git commit -m "Update Redoma"
+```
+
+If you publish from GitHub, push and Cloudflare uses the new version from then on.
+
+<details>
+<summary>Update by hand with npm</summary>
+
+This is the same download `npm run update` does:
+
+```bash
+npm install --save-dev "redoma-engine@github:Moljud-Open-Source/Redoma#engine"
+```
+
+Then run `npm run update` once, to bring the files that come with Redoma (`deps/` and a few settings) in line with the new version.
+
+</details>
+
+<details>
+<summary>Stay on a specific version</summary>
+
+In `package.json`, the line `"redoma-engine": "github:Moljud-Open-Source/Redoma#engine"` decides where updates come from. Replace `engine` with a commit id from the [engine branch history](https://github.com/Moljud-Open-Source/Redoma/commits/engine) to stay on that version, then run `npm install`. Put `engine` back to follow new versions again.
+
+</details>
+
+<details>
+<summary>Undo an update</summary>
+
+Before you commit it:
+
+```bash
+git checkout -- package.json package-lock.json deps .agents tsconfig.json wrangler.jsonc && npm install
+```
+
+</details>
+
+## Commands
+
+| Command | What it does |
 |---|---|
-| `sandbox/` | Your app: `main.ts`, its tests, and `public/` for the static frontend. |
-| `deps/` | The contract: everything the app can use, as documented types. |
-| `package.json` | The `npm run` commands and the engine (`redoma-engine`, from the `engine` branch). |
-| `wrangler.jsonc` | Generated Cloudflare config. Commit it when `npm run test` changes it. |
-| `tsconfig.json`, `.agents/redoma.md` | TypeScript settings and the rules for AI agents, both from the engine. |
-| `README.md`, `AGENTS.md`, `CLAUDE.md` | Yours. |
+| `npm run dev` | Run the app on your computer. |
+| `npm run test` | Check that everything works. |
+| `npm run deploy` | Publish to Cloudflare from the terminal. |
+| `npm run rename NAME` | Rename the project. |
+| `npm run secret set NAME` | Save an API key (also `secret list` and `secret remove NAME`). |
+| `npm run update` | Get the newest version of Redoma. |
+| `npm run service:install` | Run the app as a service on your own Linux server. |
+| `npm run restrict on` | Lock the app and your AI agent inside `sandbox/`. |
 
-## Manual
+The [manual](https://github.com/Moljud-Open-Source/Redoma/blob/engine/README.md) has every command and option, the Linux server setup, restrict mode and the known limits.
 
-Everything else is in **[the manual](https://github.com/Moljud-Open-Source/Redoma/blob/engine/README.md)**, also in `node_modules/redoma-engine/README.md` once installed: publishing to Cloudflare, secrets, updating the engine, running on your own Linux server, restrict mode, known limitations and the full list of commands.
+## Something went wrong?
 
-This `README.md` becomes yours: `npm run rename` swaps it for a short starting page for your project, and `npm run update` never touches it, nor your `AGENTS.md` and `CLAUDE.md`.
+- **"This project needs Node.js 22.18 or newer"**: install the current LTS from [nodejs.org](https://nodejs.org) and run the command again.
+- **`npm install` cannot download `redoma-engine`**: your computer (or server) must be able to reach github.com. Check your connection, proxy or firewall, then try again.
+- **"The project's tools are not installed yet"**: run `npm install` first.
+- **A Cloudflare build fails on `npm ci` with "out of sync"**: your npm is newer than Cloudflare's. Add your npm version to `package.json` as `"packageManager": "npm@<version>"` (see `npm --version`).
+- **Anything else**: every command says what went wrong and what to do next. Read the last lines it prints, or ask your AI agent to.
 
 ## License
 
-[MIT](LICENSE). The license covers the template. Your own app is yours: keep, replace or remove the file as you see fit.
+[MIT](LICENSE). The license covers the template. Your own app is yours.
