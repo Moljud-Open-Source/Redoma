@@ -19,7 +19,10 @@
       "storage": "sqlite"
     }
   },
-  "main": "engine/worker/index.ts",
+  "main": "node_modules/redoma-engine/worker/index.ts",
+  "alias": {
+    "redoma:app": "./sandbox/main.ts"
+  },
   "assets": {
     "directory": "sandbox/public",
     "binding": "ASSETS",
@@ -37,6 +40,6 @@
   },
   "previews": {},
   "build": {
-    "command": "node engine/build.ts"
+    "command": "node node_modules/redoma-engine/dist/build.js"
   }
 }
