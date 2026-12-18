@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { CLI, fail, preflight, say } from "../tools/cli.ts";
 import { ENGINE_NAME, ENGINE_SPEC, engineSpec } from "../tools/project.ts";
 import { confirmByTyping, requireTerminal } from "../tools/prompt.ts";
-import { finishUpdate, installLatest, installedEngine, latestCommit, uncommitted } from "../tools/update.ts";
+import { finishUpdate, installLatest, installedEngine, latestCommit, syncProjectFiles, uncommitted } from "../tools/update.ts";
 
 preflight();
 
@@ -34,8 +34,17 @@ requireTerminal("Updating the engine", "it replaces the engine and deps/, so a p
 const current = installedEngine();
 const latest = latestCommit(spec);
 if (latest && latest === current.commit) {
-  say(`Already up to date: engine ${current.version} (${latest.slice(0, 7)}) is the newest on ${spec}.`);
-  process.exit(0);
+  const pending = syncProjectFiles(false);
+  if (pending.length === 0) {
+    say(`Already up to date: engine ${current.version} (${latest.slice(0, 7)}) is the newest on ${spec}.`);
+    process.exit(0);
+  }
+  // The newest engine is installed (by hand, with npm), but the project's copies of its files are not.
+  say(`Engine ${current.version} (${latest.slice(0, 7)}) is the newest, but these files of the project do not match it yet:`);
+  for (const line of pending) say(`  ${line}`);
+  if (!(await confirmByTyping("Bring them in line with the engine?", "update"))) fail("Cancelled. Nothing was changed.");
+  const finished = spawnSync(process.execPath, [CLI, "update", "finish", current.version], { stdio: "inherit" });
+  process.exit(finished.status ?? 1);
 }
 say(`Engine installed: ${current.version}${current.commit ? ` (${current.commit.slice(0, 7)})` : ""}. Newest on ${spec}: ${latest ? latest.slice(0, 7) : "known once npm fetches it"}.`);
 say("The update installs it and refreshes deps/, .agents/redoma.md, tsconfig.json and the npm scripts. sandbox/ is not touched.");

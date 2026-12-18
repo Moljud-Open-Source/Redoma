@@ -99,19 +99,27 @@ export function depsDrift()           {
   return lines;
 }
 
-/** Copy the engine's files into the project. Returns what changed, as "M path" / "A path" / "D path" lines. */
-export function syncProjectFiles()           {
+/**
+ * Copy the engine's files into the project. Returns what changed, as "M path" / "A path" / "D path" lines.
+ * With `write` false it only reports what it would change: an engine installed by hand
+ * (`npm install redoma-engine@...`) brings no files with it until the update copies them.
+ */
+export function syncProjectFiles(write = true)           {
   const changes = depsDrift();
-  rmSync(join(ROOT, "deps"), { recursive: true, force: true });
-  cpSync(join(PACKAGE, "deps"), join(ROOT, "deps"), { recursive: true });
+  if (write && changes.length > 0) {
+    rmSync(join(ROOT, "deps"), { recursive: true, force: true });
+    cpSync(join(PACKAGE, "deps"), join(ROOT, "deps"), { recursive: true });
+  }
   for (const [from, to] of Object.entries(SYNCED_FILES)) {
     const source = join(PACKAGE, from);
     const target = join(ROOT, to);
     if (!existsSync(source)) continue;
     const before = existsSync(target) ? readFileSync(target, "utf8") : undefined;
     if (before === readFileSync(source, "utf8")) continue;
-    mkdirSync(dirname(target), { recursive: true });
-    cpSync(source, target);
+    if (write) {
+      mkdirSync(dirname(target), { recursive: true });
+      cpSync(source, target);
+    }
     changes.push(`${before === undefined ? "A" : "M"} ${to}`);
   }
   // New commands become `npm run` scripts. The project's own scripts stay.
@@ -125,7 +133,7 @@ export function syncProjectFiles()           {
   }
   if (added) {
     pkg.scripts = scripts;
-    writePackage(pkg);
+    if (write) writePackage(pkg);
     changes.push("M package.json (npm scripts)");
   }
   return changes;
