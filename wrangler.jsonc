@@ -10,11 +10,19 @@
       {
         "name": "DB",
         "class_name": "Database"
+      },
+      {
+        "name": "ALARMS",
+        "class_name": "Alarm"
       }
     ]
   },
   "exports": {
     "Database": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    },
+    "Alarm": {
       "type": "durable-object",
       "storage": "sqlite"
     }

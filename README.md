@@ -31,7 +31,7 @@ A project has three folders:
 | `redoma/` | The engine: every command, the local server, publishing. | Redoma's. Updates replace it. |
 
 - **Ready in minutes.** Install, name it, run it. No accounts or dashboards needed to start.
-- **Databases, files, scheduled jobs and secrets built in.** Nothing to configure.
+- **Databases, files, scheduled jobs, alarms and secrets built in.** Nothing to configure.
 - **Publish your way.** Connect the repository to Cloudflare and push, or run one command.
 - **Or run it on your own Linux server**, with one command.
 - **Made for AI agents.** They get clear rules, and you can lock them inside `sandbox/`.
