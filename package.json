@@ -19,7 +19,6 @@
     "deploy:check": "node redoma/cli.js deploy:check",
     "secret": "node redoma/cli.js secret",
     "restrict": "node redoma/cli.js restrict",
-    "update": "node redoma/cli.js update",
     "service:install": "node redoma/cli.js service:install",
     "service:remove": "node redoma/cli.js service:remove",
     "service:status": "node redoma/cli.js service:status",

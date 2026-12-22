@@ -147,13 +147,19 @@ You type the value at a hidden prompt. If you publish from GitHub (way A), also 
 New versions of Redoma come from this repository too. To get the newest:
 
 ```bash
-npm run update
+node sync/redoma.ts
 ```
 
-It downloads the newest Redoma from this repository, shows what will change, asks you to confirm, replaces the `redoma/` and `deps/` folders with the new ones, and checks that your app still works afterwards. Anything you changed inside `redoma/` or `deps/` is overwritten. Your app in `sandbox/` and your own `README.md`, `AGENTS.md` and `CLAUDE.md` are never touched. When it finishes, commit the changes:
+`sync/redoma.ts` is a short file in your project that lists everything the update writes: it replaces the `redoma/` and `deps/` folders and `tsconfig.json`, and brings the `scripts` and `workspaces` of `package.json`. Open it to see, or to change, what an update touches. The update shows every file that will change, asks you to confirm, and checks that your app still works afterwards. Anything you changed inside `redoma/` or `deps/` is overwritten. Your app in `sandbox/`, the `sync/` folder and your own `README.md`, `AGENTS.md` and `CLAUDE.md` are never touched. When it finishes, commit the changes:
 
 ```bash
 git add -A && git commit -m "Update Redoma"
+```
+
+Or let the update commit for you when the checks pass:
+
+```bash
+node sync/redoma.ts --commit
 ```
 
 If you publish from GitHub, push and Cloudflare uses the new version from then on.
@@ -161,13 +167,20 @@ If you publish from GitHub, push and Cloudflare uses the new version from then o
 <details>
 <summary>Stay on a specific version</summary>
 
-Simply do not run `npm run update`: the engine your project uses is the one committed in `redoma/`. To update to a specific version instead of the newest, add the address and a commit id or tag from [this repository's history](https://github.com/Moljud-Open-Source/Redoma/commits/main) to `package.json`:
+Simply do not run the update: the engine your project uses is the one committed in `redoma/`. To update to a specific version instead of the newest, put a commit id or tag from [this repository's history](https://github.com/Moljud-Open-Source/Redoma/commits/main) after the `#` in `sync/sources.ts`:
 
-```json
-"redoma": { "restrict": false, "updateFrom": "https://github.com/Moljud-Open-Source/Redoma.git#COMMIT" }
+```ts
+export const REDOMA = "https://github.com/Moljud-Open-Source/Redoma.git#COMMIT";
 ```
 
-Then run `npm run update`. Remove `updateFrom` to follow the newest version again. A fork points it at its own repository.
+Then run `node sync/redoma.ts`. Put `#main` back to follow the newest version again. A fork points it at its own repository.
+
+</details>
+
+<details>
+<summary>Coming from <code>npm run update</code></summary>
+
+Run `npm run update` one last time. It brings the new engine, which creates the `sync/` folder and removes the old command.
 
 </details>
 
@@ -177,7 +190,7 @@ Then run `npm run update`. Remove `updateFrom` to follow the newest version agai
 Before you commit it:
 
 ```bash
-git checkout HEAD -- redoma deps package.json package-lock.json tsconfig.json wrangler.jsonc && git clean -fdq -- redoma deps && npm install
+git checkout HEAD -- . && git clean -fdq && npm install
 ```
 
 </details>
@@ -191,7 +204,7 @@ git checkout HEAD -- redoma deps package.json package-lock.json tsconfig.json wr
 | `npm run deploy` | Publish to Cloudflare from the terminal. |
 | `npm run rename NAME` | Rename the project. |
 | `npm run secret set NAME` | Save an API key (also `secret list` and `secret remove NAME`). |
-| `npm run update` | Get the newest version of Redoma (replaces `redoma/` and `deps/`). |
+| `node sync/redoma.ts` | Get the newest version of Redoma (replaces `redoma/` and `deps/`). |
 | `npm run service:install` | Run the app as a service on your own Linux server. |
 | `npm run restrict on` | Lock the app and your AI agent inside `sandbox/`. |
 
@@ -200,7 +213,7 @@ The [manual](redoma/README.md) has every command and option, the Linux server se
 ## Something went wrong?
 
 - **"This project needs Node.js 22.18 or newer"**: install the current LTS from [nodejs.org](https://nodejs.org) and run the command again.
-- **`npm run update` cannot download Redoma**: your computer must be able to reach github.com. Check your connection, proxy or firewall, then try again.
+- **`node sync/redoma.ts` cannot download Redoma**: your computer must be able to reach github.com. Check your connection, proxy or firewall, then try again.
 - **"The project's tools are not installed yet"**: run `npm install` first.
 - **A Cloudflare build fails on `npm ci` with "out of sync"**: your npm is newer than Cloudflare's. Add your npm version to `package.json` as `"packageManager": "npm@<version>"` (see `npm --version`).
 - **Anything else**: every command says what went wrong and what to do next. Read the last lines it prints, or ask your AI agent to.
