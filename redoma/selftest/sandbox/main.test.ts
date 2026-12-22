@@ -16,6 +16,176 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await app.fetch("/cookies")).headers.getSetCookie(), ["a=1", "b=2"]);
   });
 
+  test("server: what the app is told about a request", async (app) => {
+    type Seen = { url: string; method: string; headers: Record<string, string>; hasBody: boolean; body: string };
+    const seen = async (init?: RequestInit, path = "/request?a=b") => (await (await app.fetch(path, init)).json()) as Seen;
+    const get = await seen({ headers: [["X-Twice", "1"], ["X-Twice", "2"], ["Cookie", "a=1"]] });
+    assert.equal([new URL(get.url).pathname + new URL(get.url).search, get.method, get.hasBody, get.body], ["/request?a=b", "GET", false, ""]);
+    assert.equal([get.headers["x-twice"], get.headers.cookie], ["1, 2", "a=1"], "a header sent twice arrives joined");
+    assert(get.headers.host && get.headers["cf-connecting-ip"], "host and client address are present");
+    assert.equal([get.headers["x-redoma-control"], get.headers["x-redoma-scope"], get.headers.connection], [undefined, undefined, undefined], "the engine's own headers and the connection's stay out");
+    const post = await seen({ method: "POST", body: "x=1", headers: { "content-type": "application/x-www-form-urlencoded" } });
+    assert.equal([post.method, post.hasBody, post.body, post.headers["content-type"]], ["POST", true, "x=1", "application/x-www-form-urlencoded"]);
+    assert.equal((await seen({ method: "DELETE" })).hasBody, true, "only GET and HEAD come without a body");
+    const big = "0123456789".repeat(50_000);
+    assert.equal((await seen({ method: "PUT", body: big })).body.length, big.length, "a large body arrives whole");
+  });
+
+  test("server: how a response is sent", async (app) => {
+    // "identity": a compressed answer has no length to speak of.
+    const identity = { headers: { "accept-encoding": "identity" } };
+    const text = await app.fetch("/any", identity);
+    assert.equal([text.headers.get("content-length"), text.headers.get("content-type")], ["3", "text/plain;charset=UTF-8"], "a body of known size carries its length");
+    const stream = await app.fetch("/stream", identity);
+    assert.equal([stream.headers.get("content-length"), await stream.text()], [null, "piece 1;piece 2;piece 3;"], "a stream is sent as it is written");
+    const head = await app.fetch("/stream", { method: "HEAD" });
+    assert.equal([head.status, await head.text()], [200, ""]);
+    const empty = await app.fetch("/scratch", { method: "DELETE" });
+    assert.equal([empty.status, await empty.text()], [204, ""]);
+  });
+
+  test("public files: pages, redirects, 404 pages, methods, caching", async (app) => {
+    const get = async (path: string, init?: RequestInit) => {
+      const response = await app.fetch(path, init);
+      return [response.status, response.headers.get("location") ?? (await response.text()).trim()];
+    };
+    assert.equal(await get("/about"), [200, "<h1>about page</h1>"], "a file wins over a route with the same path");
+    assert.equal(await get("/about.html"), [307, "/about"]);
+    assert.equal(await get("/about/"), [307, "/about"]);
+    assert.equal(await get("/index.html?x=1"), [307, "/?x=1"]);
+    assert.equal(await get("/docs"), [307, "/docs/"]);
+    assert.equal(await get("/docs/"), [200, "<h1>docs index</h1>"]);
+    assert.equal(await get("/docs/index.html"), [307, "/docs/"]);
+    assert.equal(await get("/with%20space.txt"), [200, "a b"]);
+    assert.equal(await get("/noextension"), [200, "plain"]);
+    assert.equal(await get("/deep/../style.css"), [200, "body { margin: 0 }"]);
+    assert.equal(await get("/STYLE.css"), [404, "<h1>no such page</h1>"], "paths are case-sensitive, and a miss gets 404.html");
+    assert.equal(await get("/deep/er/missing"), [404, "<h1>nothing deep</h1>"], "the nearest 404.html is the one served");
+    assert.equal(await get("/404"), [200, "<h1>no such page</h1>"]);
+    assert.equal(await get("/echo/x/y"), [404, "<h1>no such page</h1>"]);
+    assert.equal(await get("/style.css", { method: "POST" }), [405, ""], "a file is not a route: only GET and HEAD");
+    assert.equal(await get("/", { method: "DELETE" }), [405, ""]);
+    assert.equal((await get("/style.css/"))[0], 405, "a path that is not the file's goes to the routes");
+
+    const css = await app.fetch("/style.css", { headers: { "accept-encoding": "identity" } });
+    assert.equal([css.headers.get("content-type"), css.headers.get("cache-control"), css.headers.get("content-length")], ["text/css; charset=utf-8", "public, max-age=0, must-revalidate", "19"]);
+    assert.equal((await app.fetch("/data.json")).headers.get("content-type"), "application/json");
+    assert.equal((await app.fetch("/noextension")).headers.get("content-type"), null);
+    const etag = css.headers.get("etag")!;
+    assert(/^"[0-9a-f]+"$/.test(etag), etag);
+    const again = await app.fetch("/style.css", { headers: { "if-none-match": etag } });
+    assert.equal([again.status, await again.text(), again.headers.get("etag")], [304, "", etag]);
+    assert.equal((await app.fetch("/style.css", { headers: { "if-none-match": '"something-else"' } })).status, 200);
+    const head = await app.fetch("/style.css", { method: "HEAD" });
+    assert.equal([head.status, await head.text(), head.headers.get("etag")], [200, "", etag]);
+  });
+
+  test("databases: values, parameters and several statements behave as on Cloudflare", async (app) => {
+    const run = async (sql: string, ...params: (string | number | boolean | null)[]) =>
+      (await (await app.fetch("/sql", { method: "POST", body: JSON.stringify({ sql, params }) })).json()) as { rows?: Record<string, unknown>[]; plain?: boolean; error?: string };
+    const rows = async (sql: string, ...params: (string | number | boolean | null)[]) => {
+      const result = await run(sql, ...params);
+      if (!result.rows) throw new Error(`${sql}: ${result.error}`);
+      return result.rows;
+    };
+    const first = await run("SELECT 1 AS a, 2.5 AS b, 'x' AS c, NULL AS d, x'0102' AS e");
+    assert.equal(first, { rows: [{ a: 1, b: 2.5, c: "x", d: null, e: { bytes: [1, 2] } }], plain: true });
+    // A number is given to SQLite as a float; a column's type decides what is stored.
+    assert.equal(await rows("SELECT typeof(?) AS a, typeof(?) AS b, typeof(?) AS c, typeof(?) AS d", 1, 1.5, "s", null), [{ a: "real", b: "real", c: "text", d: "null" }]);
+    assert.equal(await rows("INSERT INTO t (n, r, s, x) VALUES (?, ?, ?, ?) RETURNING *", 1, 2, "3", true), [{ id: 1, n: 1, r: 2, s: "3", b: null, x: 1 }]);
+    assert.equal(await rows("SELECT typeof(n) AS n, typeof(r) AS r, typeof(s) AS s, typeof(x) AS x FROM t"), [{ n: "integer", r: "real", s: "text", x: "real" }]);
+    assert.equal(await rows("SELECT id FROM t LIMIT ? OFFSET ?", 1, 0), [{ id: 1 }]);
+    assert.equal(await rows("SELECT -9223372036854775808 AS low, 1e400 AS inf, 0.1 + 0.2 AS sum"), [{ low: -9223372036854776000, inf: null, sum: 0.30000000000000004 }]);
+    assert.equal(await rows("SELECT 1 AS a, 2 AS a"), [{ a: 2 }]);
+    assert.equal(await rows('SELECT "no such column" AS quoted, \'a\' LIKE \'A\' AS same'), [{ quoted: "no such column", same: 1 }]);
+    assert.equal(await rows("SELECT ?1 AS a, ?1 AS b, :name AS c, ?3 AS d", 7, 8, 9), [{ a: 7, b: 7, c: 8, d: 9 }]);
+    assert.equal(await rows("SELECT json_extract('{\"a\":5}', '$.a') AS j, '{\"a\":6}' ->> 'a' AS k, sqrt(16) AS m, unixepoch('2020-01-01') AS u"), [{ j: 5, k: 6, m: 4, u: 1577836800 }]);
+    assert.equal(await rows("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3) SELECT sum(i) AS total FROM n"), [{ total: 6 }]);
+
+    // Several statements in one call: all run, the last one gives the rows and takes the parameters.
+    assert.equal(await rows("INSERT INTO t (n) VALUES (10); INSERT INTO t (n) VALUES (11); SELECT COUNT(*) AS c FROM t WHERE n >= ?", 10), [{ c: 2 }]);
+    assert.equal(await rows("SELECT ';' AS semi; -- a comment; with a semicolon\n SELECT 2 AS b;"), [{ b: 2 }]);
+    assert.equal(
+      await rows("CREATE TRIGGER copy AFTER INSERT ON parent BEGIN INSERT INTO t (n) VALUES (new.id); UPDATE t SET s = 'copied' WHERE n = new.id; END; INSERT INTO parent (id) VALUES (500); SELECT n, s FROM t WHERE n = 500"),
+      [{ n: 500, s: "copied" }],
+    );
+    assert.equal((await rows("SELECT name FROM sqlite_master WHERE name IN ('parent', 'child') ORDER BY name")).length, 2, "a migration may hold several statements");
+    assert.equal((await run("SELECT ? AS a; SELECT 2 AS b", 1)).error, "When executing multiple SQL statements in a single call, only the last statement can have parameters.");
+    assert.equal((await run("SELECT ? AS a", 1, 2)).error, "Wrong number of parameter bindings for SQL query.");
+    assert.equal((await run("SELECT ? AS a, ? AS b", 1)).error, "Wrong number of parameter bindings for SQL query.");
+    assert.equal((await run("-- nothing here")).error, "SQL code did not contain a statement.");
+
+    // Errors name what went wrong the same way.
+    const error = async (sql: string) => (await run(sql)).error ?? "(no error)";
+    assert.equal(await error("INSERT INTO t (id) VALUES (1)"), "UNIQUE constraint failed: t.id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_PRIMARYKEY)");
+    assert.equal(await error("INSERT INTO child (parent) VALUES (99)"), "FOREIGN KEY constraint failed: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_FOREIGNKEY)");
+    assert.equal(await error("SELECT * FROM nope"), "no such table: nope: SQLITE_ERROR");
+    assert((await error("SELEC 1")).startsWith('near "SELEC": syntax error'));
+  });
+
+  test("databases: what a database refuses, and what it allows", async (app) => {
+    const error = async (sql: string) =>
+      ((await (await app.fetch("/sql", { method: "POST", body: JSON.stringify({ sql }) })).json()) as { error?: string }).error ?? "(no error)";
+    for (const sql of ["BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT s", "BEGIN TRANSACTION; SELECT 1; COMMIT", "  /* c */ begin"]) {
+      assert(/SAVEPOINT/.test(await error(sql)), `${sql} is refused: transactions are db.batch`);
+    }
+    const denied = [
+      "ATTACH DATABASE 'other.db' AS other", "DETACH DATABASE other", "CREATE TEMP TABLE scratch (a)", "CREATE TABLE _cf_mine (a)",
+      "PRAGMA journal_mode", "PRAGMA journal_mode = DELETE", "PRAGMA user_version = 3", "PRAGMA writable_schema = ON", "PRAGMA database_list",
+      "PRAGMA page_size = 8192", "PRAGMA synchronous", "PRAGMA main.cache_size", "pragma /* c */ encoding",
+    ];
+    for (const sql of denied) assert.equal(await error(sql), "not authorized: SQLITE_AUTH", sql);
+    assert.equal(await error("VACUUM"), "cannot VACUUM from within a transaction: SQLITE_ERROR");
+    assert.equal(await error("VACUUM INTO 'copy.db'"), "cannot VACUUM from within a transaction: SQLITE_ERROR");
+    const allowed = [
+      "PRAGMA table_info(t)", "PRAGMA main.table_xinfo(t)", "PRAGMA table_list", "PRAGMA index_list(t)", "PRAGMA foreign_key_list(child)", "PRAGMA foreign_key_check",
+      "PRAGMA quick_check", "PRAGMA optimize", "PRAGMA defer_foreign_keys = ON", "PRAGMA foreign_keys", "PRAGMA page_size", "PRAGMA data_version",
+      "ANALYZE", "REINDEX", "EXPLAIN QUERY PLAN SELECT * FROM t", "CREATE VIRTUAL TABLE words USING fts5(body)", "CREATE INDEX t_n ON t (n)",
+    ];
+    for (const sql of allowed) assert.equal(await error(sql), "(no error)", sql);
+    const batch = (await (await app.fetch("/sql", { method: "POST", body: JSON.stringify({ sql: "", batch: [["INSERT INTO parent (id) VALUES (?)", 1], ["INSERT INTO child (parent) VALUES (?) RETURNING parent", 1]] }) })).json()) as { batch: unknown };
+    assert.equal(batch.batch, [[], [{ parent: 1 }]]);
+  });
+
+  test("files: sizes, types, order and overwriting", async (app) => {
+    const put = (key: string, body: string, type?: string) => app.fetch(`/blob/${key}`, { method: "PUT", body, headers: type ? { "content-type": type } : {} });
+    await put("b/2.txt", "two", "text/plain");
+    await put("b/10.txt", "ten", "text/plain");
+    await put("a.txt", "first", "text/plain");
+    await put("b.txt", "sibling", "text/plain");
+    await put("%C3%A9t%C3%A9.txt", "accent", "text/plain");
+    const keys = async (prefix: string) => ((await (await app.fetch(`/blobs?prefix=${encodeURIComponent(prefix)}`)).json()) as { key: string }[]).map((file) => file.key);
+    assert.equal(await keys(""), ["a.txt", "b.txt", "b/10.txt", "b/2.txt", "été.txt"], "listed in the order of their bytes");
+    assert.equal(await keys("b/"), ["b/10.txt", "b/2.txt"]);
+    assert.equal(await keys("b"), ["b.txt", "b/10.txt", "b/2.txt"]);
+    assert.equal(await keys("é"), ["été.txt"]);
+    const first = await app.fetch("/blob/a.txt", { headers: { "accept-encoding": "identity" } });
+    assert.equal([first.headers.get("content-length"), first.headers.get("etag")], ["5", '"8b04d5e3775d298e78455efc5ca404d5"'], "the ETag is the MD5 of the content");
+    assert(!Number.isNaN(Date.parse(first.headers.get("last-modified") ?? "")));
+    await put("a.txt", "second, longer", "text/markdown");
+    const second = await app.fetch("/blob/a.txt");
+    assert.equal([second.headers.get("content-type"), await second.text()], ["text/markdown", "second, longer"]);
+    const plain = await app.fetch("/blob/untyped", { method: "PUT", body: new Uint8Array([0, 255]), headers: { "content-type": "" } });
+    assert.equal(plain.status, 201);
+    assert.equal((await app.fetch("/blob/untyped")).headers.get("content-type"), "application/octet-stream");
+    const big = new Uint8Array(3 * 1024 * 1024).fill(7);
+    assert.equal((await app.fetch("/blob/big.bin?as=stream", { method: "PUT", body: big })).status, 201);
+    const back = new Uint8Array(await (await app.fetch("/blob/big.bin")).arrayBuffer());
+    assert.equal([back.length, back[0], back[back.length - 1]], [big.length, 7, 7], "a large file comes back whole");
+    const head = await app.fetch("/blob/big.bin", { method: "HEAD" });
+    assert.equal([head.status, await head.text()], [200, ""]);
+  });
+
+  test("alarms: get, cancel and replace before anything rings", async (app) => {
+    const at = async (key: string) => ((await (await app.fetch(`/alarms/${key}`)).json()) as { at: number | null }).at;
+    assert.equal(await at("never-set"), null);
+    assert.equal((await app.fetch("/alarms/never-set", { method: "DELETE" })).status, 204, "cancelling nothing is not an error");
+    await app.fetch("/alarms/a%2Fb%20c?at=5000", { method: "PUT" });
+    assert.equal(await at("a%2Fb%20c"), 5000, "a key may be any text");
+    await app.fetch("/alarms/a%2Fb%20c?at=1.9", { method: "PUT" });
+    assert.equal(await at("a%2Fb%20c"), 1, "times are whole milliseconds");
+  });
+
   test("server: a thrown error and a non-Response become a 500 with the reason", async (app) => {
     const boom = await app.fetch("/boom", { method: "POST" });
     assert.equal([boom.status, await boom.json()], [500, { error: "exploded on purpose" }]);

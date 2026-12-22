@@ -1,46 +1,15 @@
-// deps.alarms on Durable Object alarms: one object per (group, key), holding
-// only what it needs to ring. It erases itself once it has rung and nothing
-// set it again, so a million past alarms cost nothing.
-import { DurableObject } from "cloudflare:workers";
+// deps.alarms: one pending ring per (group, key). This file holds what is the
+// same everywhere: names, keys and the handle the app gets. What keeps an
+// alarm and rings it is the platform: a Durable Object alarm on Cloudflare
+// (cloudflare.ts), a table and a timer on Linux (../native/alarms.ts).
 import type { Alarm } from "../../deps/alarms.ts";
-import type { Env } from "./env.ts";
+import type { Platform } from "./platform.ts";
 
-interface Pending {
+/** What a pending alarm is: enough to ring it. */
+export interface Pending {
   name: string;
   key: string;
   time: number;
-}
-
-const SLOT = "alarm";
-
-/** The Durable Object behind one alarm. The Worker entry subclasses it to say where a ring goes. */
-export abstract class AlarmObject extends DurableObject<Env> {
-  /** Run the app's handler for this alarm. */
-  protected abstract ring(name: string, key: string, time: number): Promise<void>;
-
-  async set(name: string, key: string, time: number): Promise<void> {
-    await this.ctx.storage.put<Pending>(SLOT, { name, key, time });
-    await this.ctx.storage.setAlarm(time);
-  }
-
-  async pending(): Promise<number | null> {
-    // Asked of the platform, not of the stored slot: while a ring is being handled nothing is pending.
-    return this.ctx.storage.getAlarm();
-  }
-
-  async cancel(): Promise<void> {
-    await this.ctx.storage.deleteAlarm();
-    await this.ctx.storage.deleteAll();
-  }
-
-  /** Called by the platform at the alarm's time. If it throws, the platform calls it again, a few times. */
-  override async alarm(): Promise<void> {
-    const slot = await this.ctx.storage.get<Pending>(SLOT);
-    if (!slot) return;
-    await this.ring(slot.name, slot.key, slot.time);
-    // The handler may have set this same alarm again: then the object stays.
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.deleteAll();
-  }
 }
 
 export type AlarmHandler = (key: string, time: Date) => void | Promise<void>;
@@ -57,14 +26,13 @@ export function checkAlarmName(name: unknown): asserts name is string {
 }
 
 /** The handle `deps.alarms.handle` returns. `tests` is set for a test app, whose alarms never reach the platform. */
-export function alarmHandle(env: Env, name: string, tests: TestAlarms | undefined): Alarm {
+export function alarmHandle(platform: Platform, name: string, tests: TestAlarms | undefined): Alarm {
   const id = (method: string, key: string): string => {
     if (typeof key !== "string" || key === "" || key.length > 200) {
       throw new TypeError(`alarms "${name}": ${method} needs a key that is a non-empty string of at most 200 characters (got ${JSON.stringify(key)}).`);
     }
     return JSON.stringify([name, key]);
   };
-  const object = (id: string) => env.ALARMS.get(env.ALARMS.idFromName(id));
   return {
     async set(key: string, time: Date | number): Promise<void> {
       const at = time instanceof Date ? time.getTime() : time;
@@ -73,17 +41,17 @@ export function alarmHandle(env: Env, name: string, tests: TestAlarms | undefine
       }
       const target = id("set", key);
       if (tests) tests.set(target, { name, key, time: Math.floor(at) });
-      else await object(target).set(name, key, Math.floor(at));
+      else await platform.alarm(target).set(name, key, Math.floor(at));
     },
     async get(key: string): Promise<Date | null> {
       const target = id("get", key);
-      const at = tests ? (tests.get(target)?.time ?? null) : await object(target).pending();
+      const at = tests ? (tests.get(target)?.time ?? null) : await platform.alarm(target).pending();
       return at === null ? null : new Date(at);
     },
     async cancel(key: string): Promise<void> {
       const target = id("cancel", key);
       if (tests) tests.delete(target);
-      else await object(target).cancel();
+      else await platform.alarm(target).cancel();
     },
   };
 }

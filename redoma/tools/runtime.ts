@@ -1,6 +1,14 @@
-// The local runtime: the same Worker that runs on Cloudflare, under workerd
-// (through `wrangler dev`), with data on disk. Used by `npm run dev`, by the
-// tests and by the Linux service.
+// The local runtimes. There are two, and the app cannot tell them apart:
+//
+// - "workerd": the same Worker that runs on Cloudflare, under Cloudflare's own
+//   runtime (through `wrangler dev`). `npm run dev` and `npm run test` use it,
+//   so what passes here behaves the same once published.
+// - "node": the app on plain Node, with SQLite files and the disk (../native/).
+//   The Linux service uses it: one small process, started in a fraction of a
+//   second. `REDOMA_RUNTIME=node npm run test` runs the tests on it.
+//
+// This file starts either one as a child process for a command to drive. The
+// service itself runs the Node runtime in its own process (../runner.ts).
 //
 // workerd listens on a private loopback port. What the outside world talks to
 // is the "front door" below, a small reverse proxy that refuses the runtime's
@@ -12,9 +20,10 @@ import { copyFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, w
 import http from "node:http";
 import net from "node:net";
 import { dirname, join } from "node:path";
-import { ROOT, SECRETS_FILE, WRANGLER_BIN, stripAnsi, wranglerEnv } from "./cli.ts";
+import { ENGINE, ROOT, SECRETS_FILE, STATE, WRANGLER_BIN, stripAnsi, wranglerEnv } from "./cli.ts";
 import { writeLocalConfig } from "./config.ts";
 import { projectName } from "./project.ts";
+import { readLocalSecrets } from "./secrets.ts";
 
 export interface RuntimeOptions {
   mode: "dev" | "service" | "test";
@@ -50,9 +59,58 @@ export interface Runtime {
 
 export class StartError extends Error {}
 
+export type Engine = "node" | "workerd";
+
+/**
+ * Which runtime a command uses. REDOMA_RUNTIME chooses; without it the service
+ * runs on Node and everything else on workerd. `npm run dev` is always workerd:
+ * only that one reloads the app when a file changes.
+ */
+export function engineFor(mode: RuntimeOptions["mode"]): Engine {
+  if (mode === "dev") return "workerd";
+  const chosen = process.env.REDOMA_RUNTIME;
+  if (chosen === "node" || chosen === "workerd") return chosen;
+  if (chosen) throw new StartError(`REDOMA_RUNTIME is "${chosen}". Use "node" or "workerd", or leave it unset.`);
+  return mode === "service" ? "node" : "workerd";
+}
+
 export async function startRuntime(options: RuntimeOptions): Promise<Runtime> {
   const token = randomBytes(24).toString("hex");
   const id = options.mode === "test" ? `test-${process.pid}` : options.mode;
+  const engine = engineFor(options.mode);
+  const port = await freePort();
+  let child: ChildProcess;
+  let folder: string;
+  let release: () => void;
+  if (engine === "node") {
+    folder = join(STATE, id);
+    mkdirSync(options.dataDir, { recursive: true });
+    release = lock(options.dataDir, options.mode);
+    const native = {
+      mode: options.mode === "test" ? "test" : "service",
+      root: ROOT,
+      name: projectName(),
+      dataDir: options.dataDir,
+      workDir: folder,
+      // The child is the door itself: no proxy in front of it.
+      listen: options.listen ? { port: options.listen.port, host: options.listen.host } : { port, host: "127.0.0.1" },
+      token,
+      testHttp: options.vars?.REDOMA_TEST_HTTP,
+      secrets: options.mode === "test" ? {} : readLocalSecrets(),
+    };
+    child = spawn(process.execPath, [join(ENGINE, "native", "child.ts")], {
+      cwd: ROOT,
+      env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", REDOMA_NATIVE: JSON.stringify(native) },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } else {
+    ({ child, folder, release } = await startWorkerd(options, id, token, port));
+  }
+  return drive(options, child, engine === "node" && options.listen ? options.listen.port : port, token, engine === "workerd", folder, release);
+}
+
+/** workerd, through `wrangler dev`, listening on `port`. */
+async function startWorkerd(options: RuntimeOptions, id: string, token: string, port: number): Promise<{ child: ChildProcess; folder: string; release: () => void }> {
   const config = writeLocalConfig({
     id,
     name: projectName(),
@@ -73,7 +131,6 @@ export async function startRuntime(options: RuntimeOptions): Promise<Runtime> {
   mkdirSync(options.dataDir, { recursive: true });
   const release = lock(options.dataDir, options.mode);
 
-  const port = await freePort();
   const args = [
     WRANGLER_BIN, "dev",
     "--config", config,
@@ -84,12 +141,17 @@ export async function startRuntime(options: RuntimeOptions): Promise<Runtime> {
     "--show-interactive-dev-session=false",
   ];
 
-  const output: string[] = [];
   const child = spawn(process.execPath, args, {
     cwd: ROOT,
     env: wranglerEnv({ X_LOCAL_EXPLORER: "false", X_LOCAL_OBSERVABILITY: "false" }),
     stdio: ["ignore", "pipe", "pipe"],
   });
+  return { child, folder, release };
+}
+
+/** Wait until the child serves on `port`, then hand back the controls. `frontDoor` puts the proxy before it. */
+async function drive(options: RuntimeOptions, child: ChildProcess, port: number, token: string, proxied: boolean, folder: string, release: () => void): Promise<Runtime> {
+  const output: string[] = [];
   const killOnExit = (): void => void child.kill("SIGKILL");
   process.once("exit", killOnExit);
 
@@ -147,7 +209,7 @@ export async function startRuntime(options: RuntimeOptions): Promise<Runtime> {
     throw new StartError(outcome === "timeout" ? "The local runtime did not start within 90 seconds." : startFailure(output));
   }
 
-  if (options.listen) {
+  if (options.listen && proxied) {
     try {
       front = await frontDoor(port, options.listen.port, options.listen.host);
     } catch (error) {
@@ -178,7 +240,7 @@ export async function startRuntime(options: RuntimeOptions): Promise<Runtime> {
 }
 
 /** Call `runtime.tick()` at the start of every minute, like Cloudflare's Cron Trigger does. */
-export function startTicking(runtime: Runtime, onError: (message: string) => void): () => void {
+export function startTicking(runtime: { tick(time: Date): Promise<unknown> }, onError: (message: string) => void): () => void {
   let timer: NodeJS.Timeout;
   const schedule = (): void => {
     const now = Date.now();
@@ -237,7 +299,8 @@ function freePort(): Promise<number> {
 }
 
 /** Two runtimes on the same data would corrupt it: one owner per data directory. */
-function lock(dataDir: string, mode: string): () => void {
+export function lock(dataDir: string, mode: string): () => void {
+  mkdirSync(dataDir, { recursive: true });
   const path = join(dataDir, ".lock");
   try {
     const [pid = "", owner = "another process"] = readFileSync(path, "utf8").split(" ");

@@ -1,5 +1,4 @@
-import type { AlarmObject } from "./alarms.ts";
-import type { Database } from "./databases.ts";
+import type { AlarmObject, Database } from "./cloudflare.ts";
 
 /** Bindings declared by the generated Wrangler config, plus the user's secrets. */
 export interface Env {
@@ -20,9 +19,4 @@ export interface Env {
   /** "1" behind the Linux front door, which reports the real scheme. */
   REDOMA_FRONT?: string;
   [name: string]: unknown;
-}
-
-/** An error whose message is safe and useful to show to whoever made the request. */
-export class PublicError extends Error {
-  override name = "Error";
 }

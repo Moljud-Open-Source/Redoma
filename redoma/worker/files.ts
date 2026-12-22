@@ -1,14 +1,19 @@
-// deps.files on R2. Locally Miniflare keeps the objects on disk.
+// deps.files: objects by key. This file holds what is the same everywhere:
+// key rules and the response a file becomes. Where the bytes live is the
+// platform's business: R2 on Cloudflare (cloudflare.ts), the disk on Linux
+// (../native/files.ts).
 import type { Files } from "../../deps/files.ts";
-import { type Env, PublicError } from "./env.ts";
+import { type Bucket, type FileBody, type Platform, PublicError } from "./platform.ts";
 
-type FileBody = Parameters<Files["put"]>[1];
 type FileInfo = Awaited<ReturnType<Files["list"]>>[number];
 
+const LIST_LIMIT = 1000;
+
 /** `prefix` keeps the files of each test app apart; it is empty for the real app. */
-export function createFiles(env: Env, prefix: string): Files {
-  const bucket = (): R2Bucket => {
-    if (env.FILES) return env.FILES;
+export function createFiles(platform: Platform, prefix: string): Files {
+  const bucket = (): Bucket => {
+    const found = platform.bucket();
+    if (found) return found;
     throw new PublicError(
       "deps.files is not switched on for this deployment yet. On your computer run `npm run test` " +
         "(it updates wrangler.jsonc), commit the change and publish again. " +
@@ -25,31 +30,19 @@ export function createFiles(env: Env, prefix: string): Files {
 
   return {
     async put(key: string, body: FileBody, contentType?: string): Promise<void> {
-      const name = full("put", key);
-      const options = contentType ? { httpMetadata: { contentType } } : undefined;
-      if (body instanceof ReadableStream) {
-        try {
-          await bucket().put(name, body, options);
-          return;
-        } catch (error) {
-          // R2 refuses streams of unknown length. Buffer and retry.
-          if (!(error instanceof TypeError) || !/known length/i.test(error.message) || body.locked) throw error;
-          body = await new Response(body).arrayBuffer();
-        }
-      }
-      await bucket().put(name, body as ArrayBuffer | ArrayBufferView | string | Blob, options);
+      await bucket().put(full("put", key), body, contentType || undefined);
     },
 
     async get(key: string): Promise<Response | null> {
-      const object = await bucket().get(full("get", key));
-      if (!object) return null;
+      const file = await bucket().get(full("get", key));
+      if (!file) return null;
       const headers = new Headers();
-      object.writeHttpMetadata(headers);
-      if (!headers.has("content-type")) headers.set("content-type", "application/octet-stream");
-      headers.set("etag", object.httpEtag);
-      headers.set("last-modified", object.uploaded.toUTCString());
-      // A stream of declared length makes the runtime send Content-Length instead of chunking.
-      return new Response(object.body.pipeThrough(new FixedLengthStream(object.size)), { headers });
+      headers.set("content-type", file.contentType || "application/octet-stream");
+      headers.set("etag", file.etag);
+      headers.set("last-modified", file.uploaded.toUTCString());
+      // The length is known, so the client gets Content-Length instead of a chunked body.
+      headers.set("content-length", String(file.size));
+      return new Response(file.body, { headers });
     },
 
     async delete(key: string): Promise<void> {
@@ -58,18 +51,8 @@ export function createFiles(env: Env, prefix: string): Files {
 
     async list(listPrefix = ""): Promise<FileInfo[]> {
       if (typeof listPrefix !== "string") throw new TypeError("files.list: the prefix must be a string.");
-      const found: FileInfo[] = [];
-      let cursor: string | undefined;
-      // One R2 page may hold fewer than 1000 entries: keep reading until full or done.
-      while (found.length < 1000) {
-        const page = await bucket().list({ prefix: prefix + listPrefix, limit: 1000 - found.length, cursor });
-        for (const object of page.objects) {
-          found.push({ key: object.key.slice(prefix.length), size: object.size, uploaded: object.uploaded });
-        }
-        if (!page.truncated) break;
-        cursor = page.cursor;
-      }
-      return found;
+      const found = await bucket().list(prefix + listPrefix, LIST_LIMIT);
+      return found.map((file) => ({ key: file.name.slice(prefix.length), size: file.size, uploaded: file.uploaded }));
     },
   };
 }

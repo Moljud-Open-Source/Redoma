@@ -17,7 +17,7 @@ A project has three folders:
 
 - `sandbox/` is your app, and the only place an agent writes by default. `main.ts` is the entry point, `public/` holds the static frontend (plain HTML, CSS and JavaScript), and tests sit next to the code as `*.test.ts`. Nothing ever overwrites it.
 - `deps/` is the contract: type declarations with documentation and examples for everything the app can use. There is no `docs/` folder; these files are the docs. It belongs to Redoma: an update (`node sync/redoma.ts`) replaces it.
-- `redoma/` is the engine: the code behind every `npm run` command (`cli.js` and `commands/`), the checks and the local runtime (`tools/`), the Worker that Cloudflare runs (`worker/`), its own test (`selftest/`) and this manual. It belongs to Redoma: an update replaces it whole. You should never need to open it.
+- `redoma/` is the engine: the code behind every `npm run` command (`cli.js` and `commands/`), the checks and the local runtimes (`tools/`), the app's engine and the Worker that Cloudflare runs (`worker/`), the runtime of the Linux service (`native/`), its own test (`selftest/`) and this manual. It belongs to Redoma: an update replaces it whole. You should never need to open it.
 
 And a few files at the root:
 
@@ -185,7 +185,7 @@ The last command removes the `redoma-engine` dependency, adds the `redoma/` work
 
 ### 8. Run it on your own Linux server
 
-The same app runs on a Linux machine with systemd, with all its data on that machine's disk.
+The same app runs on a Linux machine with systemd, with all its data on that machine's disk. There it runs on Node itself: one process of about 100 MB that starts in a fraction of a second, with each database as a SQLite file. The engine above (routes, cron, alarms, the rules of `deps/`) is the same code that runs on Cloudflare.
 
 ```bash
 npm run service:install
@@ -217,11 +217,14 @@ Things to know:
 - The service listens on all network interfaces over plain HTTP. For HTTPS, put a reverse proxy (Caddy, nginx) or a Cloudflare Tunnel in front of it. A proxy on the same machine is trusted to report the visitor's address and `https`.
 - Secrets are not in the repository. Set them on the server too.
 - For a private repository, the server needs its own access to it (a deploy key) for the watcher to pull.
+- To see your tests pass on the runtime the server uses, run `REDOMA_RUNTIME=node npm run test`. Without it the tests run on Cloudflare's runtime.
+- A server set up with an earlier version of Redoma ran Cloudflare's local runtime. After the update the service starts on Node by itself and brings its data over: files and pending alarms at the first start, each database the first time it is opened. The old data stays in `.data/v3/`, untouched; delete that folder once you are satisfied. To go back, set `REDOMA_RUNTIME=workerd` for the service.
 
 ## Where your data lives
 
 - On Cloudflare: databases are SQLite-backed Durable Objects, pending alarms are Durable Objects too, and files are in an R2 bucket named after your app. All are created automatically.
 - On your computer and on a Linux server: everything is in the `.data/` folder inside the project. **That folder is what you back up.** Stop the service before copying it. `.data/` and the secrets file `.dev.vars` are never committed.
+- Inside `.data/` on a Linux server: `databases/` holds one SQLite file per database (named after the database when its name is a plain file name, so any SQLite tool can open it), `files/` the stored files and their index, and `engine.sqlite` the pending alarms. `npm run dev` keeps its own data in `.data/v3/`, in the format of Cloudflare's local runtime: what you do in `dev` on the server does not show in the service, and the other way round.
 
 ## Restrict mode
 
@@ -252,7 +255,8 @@ Be clear about what this is: **a strong guardrail, not a security boundary.** An
 ## Known limitations
 
 - **No login.** There is no authentication capability in this version. Anything you publish is public until you build access control into your app.
-- **Linux runs Cloudflare's local runtime.** The service runs the same Worker under `workerd` through Wrangler, which Cloudflare documents for development and testing. Redoma puts its own front door before it and never exposes the runtime's maintenance endpoints, but expect roughly 300 MB of memory, and treat it as a single-machine setup.
+- **Linux runs the app on Node, Cloudflare on its own runtime.** The engine and its rules are the same code on both, and the engine's self-test runs the same checks against both. What can still differ is what the app reaches for outside `deps/`: Cloudflare-only APIs (`cloudflare:` imports, WebSockets, `HTMLRewriter`) do not exist on Linux, and Node-only ones do not exist on Cloudflare. Cloudflare's CPU limits do not apply on Linux. The Linux service is one process on one machine.
+- **Databases on Linux.** They use the SQLite built into Node, which Node still labels experimental. Text that contains a NUL character is cut at that character when read. A few error messages are worded differently (a syntax error does not say at which offset).
 - **Cloudflare's free plan.** 100,000 requests a day, 10 ms of CPU per request and per cron run (waiting on a database or the network is free), 50 outbound `http` calls per request, 5 GB of database storage. An app that uses `cron` takes one of the account's five Cron Triggers.
 - **Databases.** Integers beyond ±2^53 lose precision when read. There are no `BEGIN`/`COMMIT`; use `batch`. Each database is limited to 10 GB.
 - **Cron.** Minute precision, UTC. A run that fails is not retried, and minutes missed while the app was down are not made up.
@@ -301,9 +305,11 @@ cd Redoma && npm install
 ```
 
 - Everything is TypeScript with erasable syntax only, run by Node directly: there is no build step. The one exception is `cli.js`, plain JavaScript so that an old Node gets a clear message instead of a crash.
-- `commands/` holds one file per `npm run` command, `tools/` what they share (checks, local runtime, Linux service), `sync/` the code behind the update scripts. `worker/` is bundled by Wrangler; it imports the project's app as `redoma:app`, a name the generated `wrangler.jsonc` maps to `sandbox/main.ts`.
+- `commands/` holds one file per `npm run` command, `tools/` what they share (checks, local runtimes, Linux service), `sync/` the code behind the update scripts.
+- `worker/` is the app's engine: routes, cron, alarms, databases, files and their rules, written against the small `Platform` interface of `worker/platform.ts` and using only standard web APIs. Two platforms implement that interface. `worker/cloudflare.ts` does it with Durable Objects, R2 and the assets binding; `worker/index.ts` is the Worker that Wrangler bundles, and it imports the project's app as `redoma:app`, a name the generated `wrangler.jsonc` maps to `sandbox/main.ts`. `native/` does it for Linux with SQLite files, the disk and `node:http`; `native/serve.ts` puts it together and `runner.ts` is what the service runs.
+- A change to how `deps/` behaves belongs in `worker/`, where both platforms get it. A change to one platform needs the same behaviour on the other: add the case to `selftest/sandbox`, which runs on both.
 - `deps/` at the root is the contract the engine implements. Keep it backwards compatible.
-- `npm run check -w redoma` type-checks the engine. `npm run selftest -w redoma` builds a throwaway project with a copy of `redoma/` and a fixture app that uses every capability, and drives every command there. Run both before pushing.
+- `npm run check -w redoma` type-checks the engine. `npm run selftest -w redoma` builds a throwaway project with a copy of `redoma/` and a fixture app that uses every capability, and drives every command there, the Linux service on both runtimes included. It takes about two minutes, part of it waiting for a real minute to turn. Run both before pushing.
 
 Every push to `main` is a new engine for every project that runs `node sync/redoma.ts`.
 

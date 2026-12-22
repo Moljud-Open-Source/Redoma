@@ -25,6 +25,27 @@ export default function main({ server, http, databases, files, secrets, cron, al
     return response;
   });
   server.route("*", "/any", (request) => new Response(request.method));
+  server.route("*", "/request", async (request) =>
+    Response.json({ url: request.url, method: request.method, headers: Object.fromEntries(request.headers), hasBody: request.body !== null, body: await request.text() }),
+  );
+  server.route("GET", "/stream", () => {
+    const encoder = new TextEncoder();
+    let sent = 0;
+    // Three pieces, a moment apart: a body that is still being written when the response starts.
+    return new Response(
+      new ReadableStream({
+        async pull(controller) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          controller.enqueue(encoder.encode(`piece ${++sent};`));
+          if (sent === 3) controller.close();
+        },
+      }),
+      { headers: { "content-type": "text/plain" } },
+    );
+  });
+  // A file of public/ wins over these two routes.
+  server.route("GET", "/about", () => new Response("the route, not the file"));
+  server.route("POST", "/style.css", () => new Response("the route, not the file"));
 
   // databases
   server.route("POST", "/events", async (request) => {
@@ -42,6 +63,24 @@ export default function main({ server, http, databases, files, secrets, cron, al
     return new Response("ok");
   });
   server.route("GET", "/bigint", async () => Response.json(await db.query("SELECT 9007199254740993 AS big, typeof(9007199254740993) AS type")));
+  // Any statement, to compare what the database does on each runtime.
+  const lab = databases.open("lab", [
+    "CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER, r REAL, s TEXT, b BLOB, x)",
+    "CREATE TABLE parent (id INTEGER PRIMARY KEY); CREATE TABLE child (id INTEGER PRIMARY KEY, parent INTEGER REFERENCES parent (id))",
+  ]);
+  server.route("POST", "/sql", async (request) => {
+    const { sql, params = [], batch } = (await request.json()) as { sql: string; params?: (string | number | boolean | null)[]; batch?: [string, ...(string | number | null)[]][] };
+    try {
+      if (batch) return Response.json({ batch: await lab.batch(batch) });
+      const rows = await lab.query(sql, ...params);
+      return Response.json({
+        rows: rows.map((row) => Object.fromEntries(Object.entries(row).map(([name, value]) => [name, value instanceof ArrayBuffer ? { bytes: [...new Uint8Array(value)] } : value]))),
+        plain: rows.every((row) => Object.getPrototypeOf(row) === Object.prototype),
+      });
+    } catch (error) {
+      return Response.json({ error: (error as Error).message });
+    }
+  });
   server.route("POST", "/bad-param", async () => Response.json(await db.query("SELECT ? AS v", undefined as never)));
 
   // databases: a schema that grows, as an app's does between two deployments
@@ -88,14 +127,26 @@ export default function main({ server, http, databases, files, secrets, cron, al
   cron.schedule("30 12 1 1 *", () => {
     throw new Error("new year job failed");
   });
+  // The real every-minute tick, kept apart from the events the tests count.
+  const ticks = databases.open("ticks", ["CREATE TABLE ticks (at TEXT NOT NULL)"]);
+  cron.schedule("* * * * *", async (time) => {
+    await ticks.query("INSERT INTO ticks (at) VALUES (?)", time.toISOString());
+  });
+  server.route("GET", "/ticks", async () => Response.json((await ticks.query<{ at: string }>("SELECT at FROM ticks ORDER BY at")).map((tick) => tick.at)));
 
   // alarms: "twice" rings, records it, and sets itself once more a minute later
   const rings = alarms.handle("ring", async (key, time) => {
     if (key === "broken") throw new Error("alarm failed on purpose");
+    if (key.startsWith("flaky")) {
+      // Fails twice, then works: the platform must ring it again by itself.
+      await db.query("INSERT INTO events (kind) VALUES (?)", `try ${key} ${Date.now()}`);
+      const tries = (await db.query("SELECT 1 FROM events WHERE kind LIKE ?", `try ${key} %`)).length;
+      if (tries < 3) throw new Error(`flaky alarm, try ${tries}`);
+    }
     await db.query("INSERT INTO events (kind) VALUES (?)", `ring ${key} ${time.getTime()}`);
     if (key.startsWith("twice") && !(await db.query("SELECT 1 FROM events WHERE kind = ?", `again ${key}`)).length) {
       await db.query("INSERT INTO events (kind) VALUES (?)", `again ${key}`);
-      await rings.set(key, time.getTime() + (key === "twice-soon" ? 300 : 60_000));
+      await rings.set(key, time.getTime() + (key.startsWith("twice-soon") ? 300 : 60_000));
     }
   });
   server.route("PUT", "/alarms/:key", async (request, { key }) => {

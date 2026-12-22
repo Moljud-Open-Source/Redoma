@@ -1,5 +1,5 @@
-// Runs sandbox/**/*.test.ts against the real local runtime. This is the
-// implementation behind deps/testing.ts.
+// Runs sandbox/**/*.test.ts against the real local runtime (either one: see
+// tools/runtime.ts). This is the implementation behind deps/testing.ts.
 //
 // One runtime serves the whole run. Each test gets its own copy of the app
 // inside it (own routes, databases, files, secrets), selected by a header the
@@ -231,7 +231,7 @@ async function appErrors(runtime: Runtime, scope: string): Promise<string[]> {
     if (line.startsWith("✘ [ERROR]")) taking = line.startsWith(label);
     else if (!/^\s/.test(line)) taking = false;
     if (!taking || line.trim() === "") continue;
-    if (/node_modules|redoma\/worker\//.test(line) && /^\s+at /.test(line)) continue;
+    if (/node_modules|redoma\/(worker|native)\/|\(node:/.test(line) && /^\s+at /.test(line)) continue;
     kept.push(tidyPaths(line.replace(label, "")));
   }
   return kept.slice(0, 12);

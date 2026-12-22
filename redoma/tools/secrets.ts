@@ -29,6 +29,26 @@ export function localSecretNames(): string[] {
   return [...names].sort();
 }
 
+const ENTRY = /^\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?$/gm;
+
+/**
+ * Names and values, for the Linux runtime to hand to the app. Read the way
+ * the other local runtime reads the file (the dotenv format, nothing expanded),
+ * so a secret is the same string on both.
+ */
+export function readLocalSecrets(): Record<string, string> {
+  const secrets: Record<string, string> = {};
+  if (!existsSync(SECRETS_FILE)) return secrets;
+  for (const match of readFileSync(SECRETS_FILE, "utf8").replace(/\r\n?/g, "\n").matchAll(ENTRY)) {
+    let value = (match[2] ?? "").trim();
+    const quote = value[0];
+    value = value.replace(/^(['"`])([\s\S]*)\1$/g, "$2");
+    if (quote === '"') value = value.replace(/\\n/g, "\n").replace(/\\r/g, "\r");
+    secrets[match[1]!] = value;
+  }
+  return secrets;
+}
+
 /** Quote a value so that the runtime's parser returns it unchanged. */
 function encode(value: string): string | undefined {
   if (/[\r\n]/.test(value)) return undefined;
