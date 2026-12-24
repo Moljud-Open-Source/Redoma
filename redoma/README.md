@@ -168,9 +168,12 @@ curl -X POST https://api.github.com/repos/OWNER/REPOSITORY/dispatches \
 | In `client_payload` | What it means |
 |---|---|
 | `script` | The script of `sync/` to run, without `.ts`. `"all"` runs every one, `sync/redoma.ts` last. Left out: every script except `sync/redoma.ts`, or `sync/redoma.ts` when it is the only one. A copy of a product follows the product, which brings the engine it was tested with. |
+| `ref` | A branch, a tag or a commit of the script's source, brought in place of what `sync/sources.ts` follows, for this run only: `"v1.2.0"`, `"latest-tag"`, a commit. It needs a run of one script. It is how a watcher brings exactly the release or the commit it saw. |
 | `pull_request` | `true` pushes the update to the branch `sync/update` and opens a pull request, instead of committing to the default branch. The repository has to allow it: **Settings** → **Actions** → **General** → **Allow GitHub Actions to create and approve pull requests**. |
 
 The workflow runs `redoma/sync/action.ts`, which runs each script with `--ci --commit`: the script does not ask for confirmation, because the request that started the run is the confirmation, and it commits only when `npm run test` passes. A script that fails stops the run and nothing is pushed. `--ci` is refused outside GitHub Actions. The run's summary lists what was updated.
+
+**Following a repository by itself.** A service that asks GitHub on a schedule and sends this request when the answer changes keeps a copy up to date with no one watching: [Edge Send](https://github.com/Moljud-Open-Source/send) does it with a condition (`"is": "changed"`) on the last commit of a branch or on the last release, handing the commit or the tag over as `ref`. The [sync configurator](https://moljud-open-source.github.io/send-sync-observable-boierplate-solver/) writes those sends for you.
 
 The workflow file is the project's, like `sync/`: `sync/redoma.ts` only creates it when it is missing (`addOnly`). GitHub does not let a workflow push changes to workflow files, so keep `.github/workflows` out of `replace`. A fork has workflows turned off until its owner enables them in the **Actions** tab. Whoever holds a token for several copies updates them all by sending the same request to each one.
 

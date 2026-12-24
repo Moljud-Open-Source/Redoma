@@ -10,6 +10,8 @@
 # TOKEN is a fine-grained token with "Contents: read and write" on this
 # repository only. To choose the script or to get a pull request instead of a
 # commit, send: {"event_type":"sync","client_payload":{"script":"redoma","pull_request":true}}
+# To bring one version instead of what sync/sources.ts follows, add "ref" (a
+# branch, a tag or a commit of the source) to client_payload.
 #
 # What it runs is redoma/sync/action.ts: each script updates, runs
 # `npm run test`, and commits only when the app passes. A failed update pushes
@@ -23,6 +25,10 @@ on:
     inputs:
       script:
         description: 'Script of sync/ to run, without ".ts" ("all" for every one). Empty: the default.'
+        required: false
+        default: ""
+      ref:
+        description: 'Branch, tag or commit of the source to bring (needs one script). Empty: what sync/sources.ts follows.'
         required: false
         default: ""
       pull_request:

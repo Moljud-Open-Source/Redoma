@@ -192,6 +192,9 @@ try {
   expect(/Unknown option "--yes"/.test(command([...sync, "--yes"]).output), "an update refuses options it does not know");
   expect(/only works inside a GitHub Actions run/.test(command([...sync, "--ci"], { GITHUB_ACTIONS: "" }).output), "an update only runs unattended inside GitHub Actions");
   expect(/No update script named "nope"/.test(command([join(engine, "sync/action.ts")], { GITHUB_ACTIONS: "true", SYNC_SCRIPT: "nope" }).output), "the GitHub Actions entry point refuses a script that sync/ does not have");
+  expect(/is not a branch, a tag or a commit/.test(command([join(engine, "sync/action.ts")], { GITHUB_ACTIONS: "true", SYNC_SCRIPT: "", SYNC_REF: "--upload-pack=x", GITHUB_EVENT_PATH: "" }).output), "the GitHub Actions entry point refuses a ref that is not a name");
+  const missingRef = command([join(engine, "sync/action.ts")], { GITHUB_ACTIONS: "true", SYNC_SCRIPT: "", SYNC_REF: "no-such-ref-selftest", GITHUB_EVENT_PATH: "", GITHUB_OUTPUT: "", GITHUB_STEP_SUMMARY: "" });
+  expect(missingRef.code !== 0 && /#no-such-ref-selftest/.test(missingRef.output), "a ref sent with the request replaces the one in sync/sources.ts", missingRef.output);
   expect(/now a script in sync/.test(command(cli("update")).output), "the old `update` command points to sync/");
 
   // A source to update from: a copy of the project with one change of every kind.

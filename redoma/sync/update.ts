@@ -116,7 +116,7 @@ export function download(sync: Sync): Download {
     const result = run("git", step, { cwd: folder });
     if (result.code !== 0) {
       const reason = result.stderr.trim().split("\n").pop() ?? "";
-      giveUp(`Could not download ${sync.name} from ${label}${reason ? `: ${reason}` : "."}`, "Check your connection and the address in sync/sources.ts, then run the command again.");
+      giveUp(`Could not download ${sync.name} from ${label}${reason ? `: ${reason}` : "."}`, process.env.SYNC_REF ? `Check that "${ref}" is a branch, a tag or a commit of that repository: it is the "ref" the request sent.` : "Check your connection and the address in sync/sources.ts, then run the command again.");
     }
   }
   if (!sync.replace.some((path) => existsSync(join(folder, clean(path))))) {
@@ -224,6 +224,12 @@ export async function update(sync: Sync): Promise<void> {
     for (const file of dirty) process.stderr.write(`  ${file}\n`);
     process.stderr.write(`→ Commit them (or discard them), then run \`${how}\` again.\n`);
     process.exit(1);
+  }
+  // The request that started the run may name the version to bring (action.ts): it replaces the source's ref for this run.
+  const pinned = unattended ? (process.env.SYNC_REF ?? "").trim() : "";
+  if (pinned) {
+    const hash = sync.source.lastIndexOf("#");
+    sync = { ...sync, source: `${hash > 0 ? sync.source.slice(0, hash) : sync.source}#${pinned}` };
   }
   if (!unattended) requireTerminal(`Updating ${sync.name}`, "it overwrites files of the project, so a person has to confirm it.");
 

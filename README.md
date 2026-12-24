@@ -175,7 +175,7 @@ curl -X POST https://api.github.com/repos/OWNER/REPOSITORY/dispatches \
   -d '{"event_type":"sync"}'
 ```
 
-`TOKEN` is a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with **Contents: Read and write** on your repository only. To get a pull request to review instead of a commit, send `{"event_type":"sync","client_payload":{"pull_request":true}}` (and allow it once in **Settings** → **Actions** → **General** → **Allow GitHub Actions to create and approve pull requests**). An update whose checks fail pushes nothing. In a fork, open the **Actions** tab once and enable workflows first.
+`TOKEN` is a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with **Contents: Read and write** on your repository only. To get a pull request to review instead of a commit, send `{"event_type":"sync","client_payload":{"pull_request":true}}` (and allow it once in **Settings** → **Actions** → **General** → **Allow GitHub Actions to create and approve pull requests**). To bring one version instead of the newest, add `"ref"` (a branch, a tag or a commit) to `client_payload`. An update whose checks fail pushes nothing. In a fork, open the **Actions** tab once and enable workflows first.
 
 A project created before this workflow gets the file on its next `node sync/redoma.ts`, once `addOnly: [".github/workflows/sync.yml"]` is in its `sync/redoma.ts` (the update shows you that line).
 
