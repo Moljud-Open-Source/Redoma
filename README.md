@@ -165,6 +165,23 @@ node sync/redoma.ts --commit
 If you publish from GitHub, push and Cloudflare uses the new version from then on.
 
 <details>
+<summary>Update on GitHub, with a web request</summary>
+
+Your project has a workflow, `.github/workflows/sync.yml`, that runs the same update on GitHub and commits it when your app passes, so no one has to be at a terminal. Start it by hand in the **Actions** tab → **Sync** → **Run workflow**, or from anywhere with a request:
+
+```bash
+curl -X POST https://api.github.com/repos/OWNER/REPOSITORY/dispatches \
+  -H "Authorization: Bearer TOKEN" -H "Accept: application/vnd.github+json" \
+  -d '{"event_type":"sync"}'
+```
+
+`TOKEN` is a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with **Contents: Read and write** on your repository only. To get a pull request to review instead of a commit, send `{"event_type":"sync","client_payload":{"pull_request":true}}` (and allow it once in **Settings** → **Actions** → **General** → **Allow GitHub Actions to create and approve pull requests**). An update whose checks fail pushes nothing. In a fork, open the **Actions** tab once and enable workflows first.
+
+A project created before this workflow gets the file on its next `node sync/redoma.ts`, once `addOnly: [".github/workflows/sync.yml"]` is in its `sync/redoma.ts` (the update shows you that line).
+
+</details>
+
+<details>
 <summary>Stay on a specific version</summary>
 
 Simply do not run the update: the engine your project uses is the one committed in `redoma/`. To update to a specific version instead of the newest, put a commit id or tag from [this repository's history](https://github.com/Moljud-Open-Source/Redoma/commits/main) after the `#` in `sync/sources.ts`:
@@ -204,7 +221,7 @@ git checkout HEAD -- . && git clean -fdq && npm install
 | `npm run deploy` | Publish to Cloudflare from the terminal. |
 | `npm run rename NAME` | Rename the project. |
 | `npm run secret set NAME` | Save an API key (also `secret list` and `secret remove NAME`). |
-| `node sync/redoma.ts` | Get the newest version of Redoma (replaces `redoma/` and `deps/`). |
+| `node sync/redoma.ts` | Get the newest version of Redoma (replaces `redoma/` and `deps/`). The **Sync** workflow runs it on GitHub. |
 | `npm run service:install` | Run the app as a service on your own Linux server. |
 | `npm run restrict on` | Lock the app and your AI agent inside `sandbox/`. |
 
